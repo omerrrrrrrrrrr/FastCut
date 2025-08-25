@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FastCut</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body {
+    background: #000;
+    color: #fff;
+    font-family: 'Roboto', sans-serif;
+    margin: 0;
+    padding: 0;
+}
+header {
+    padding: 30px;
+    text-align: center;
+    background: #000;
+    font-family: 'Playfair Display', serif;
+    font-size: 48px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: #fff;
+    border-bottom: 1px solid #333;
+}
+.container {
+    padding: 20px 10px;
+    max-width: 95vw;
+    margin: auto;
+}
+.sections {
+    display: flex;
+    gap: 40px;
+}
+section {
+    flex: 1;
+    min-width: 300px;
+}
+.row-title {
+    font-size: 24px;
+    margin-bottom: 20px;
+    font-weight: 500;
+    color: #fff;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+.row {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 30px;
+    min-height: 300px;
+    max-height: 600px;
+    overflow-y: auto;
+    padding: 15px;
+    border: 1px solid #333;
+    border-radius: 12px;
+    background: #111;
+}
+.device-block {
+    background: #1a1a1a;
+    padding: 20px;
+    border-radius: 12px;
+    cursor: pointer;
+    user-select: none;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    transition: transform 0.2s, opacity 0.2s;
+}
+.device-block.dragging {
+    opacity: 0.5;
+    transform: scale(0.95);
+}
+.device-block.selected {
+    border: 2px solid #FFFFFF;
+    background: #222;
+}
+.device-block:hover {
+    transform: translateY(-5px);
+}
+.device-info {
+    margin-bottom: 15px;
+}
+.device-info p {
+    margin: 5px 0;
+    font-size: 16px;
+}
+.device-info .ip {
+    font-size: 20px;
+    font-weight: bold;
+    color: #fff;
+}
+.device-info .mac, .device-info .hostname, .device-info .vendor {
+    color: #aaa;
+}
+button {
+    padding: 10px 20px;
+    background: #fff;
+    border: none;
+    color: #000;
+    cursor: pointer;
+    border-radius: 8px;
+    font-weight: 500;
+    font-size: 16px;
+    transition: background 0.2s, color 0.2s;
+}
+button:hover {
+    background: #ccc;
+    color: #000;
+}
+button:disabled {
+    background: #444;
+    color: #777;
+    cursor: not-allowed;
+}
+.slider-container {
+    margin-top: 15px;
+    width: 100%;
+}
+.slider {
+    width: 100%;
+    accent-color: #fff;
+}
+.limit-display {
+    font-size: 14px;
+    margin-top: 8px;
+    color: #aaa;
+}
+footer {
+    text-align: center;
+    padding: 20px;
+    font-size: 14px;
+    color: #aaa;
+    border-top: 1px solid #333;
+    margin-top: 30px;
+}
+.menu {
+    display: none;
+    margin-top: 10px;
+    padding: 10px;
+    background: #222;
+    border-radius: 8px;
+}
+.menu.active {
+    display: block;
+}
+.menu input {
+    width: calc(100% - 20px);
+    padding: 8px;
+    margin-bottom: 10px;
+    border: none;
+    border-radius: 4px;
+    background: #333;
+    color: #fff;
+}
+.menu button {
+    width: 100%;
+}
+</style>
+</head>
+<body>
+<header>FastCut - By OMER</header>
+<div class="container">
+    <button id="scanBtn" onclick="scanNetwork()">Scan Network</button>
+
+    <div class="sections">
+        <section>
+            <div class="row-title">Connected</div>
+            <div id="connectedRow" class="row"></div>
+        </section>
+
+        <section>
+            <div class="row-title">Blocked</div>
+            <div id="blockedRow" class="row"></div>
+        </section>
+    </div>
+</div>
+<footer>Created by Omer</footer>
+
+<script>
+let devices = {};
+let selectedDevices = new Set();
+let updateInterval = null;
+
+async function scanNetwork() {
+    const scanBtn = document.getElementById("scanBtn");
+    scanBtn.disabled = true;
+    scanBtn.innerText = "Scanning...";
+    
+    devices = {};
+    selectedDevices.clear();
+    const connectedRow = document.getElementById("connectedRow");
+    const blockedRow = document.getElementById("blockedRow");
+    connectedRow.innerHTML = "";
+    blockedRow.innerHTML = "";
+    
+    const response = await fetch("/scan");
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop();
+
+        for (const line of lines) {
+            if (line.trim()) {
+                try {
+                    const device = JSON.parse(line);
+                    devices[device.ip] = device;
+                    const div = createDeviceBlock(device.ip);
+                    connectedRow.appendChild(div);
+                } catch (e) {
+                    console.error("Error parsing device:", e);
+                }
+            }
+        }
+    }
+
+    if (buffer.trim()) {
+        try {
+            const device = JSON.parse(buffer);
+            devices[device.ip] = device;
+            const div = createDeviceBlock(device.ip);
+            connectedRow.appendChild(div);
+        } catch (e) {
+            console.error("Error parsing final device:", e);
+        }
+    }
+    
+    scanBtn.disabled = false;
+    scanBtn.innerText = "Scan Network";
+
+    if (updateInterval) clearInterval(updateInterval);
+    updateInterval = setInterval(updateDeviceInfo, 2000);
+}
+
+async function updateDeviceInfo() {
+    try {
+        const response = await fetch("/devices");
+        const updatedDevices = await response.json();
+        for (const device of updatedDevices) {
+            if (devices[device.ip]) {
+                devices[device.ip] = device;
+                const div = document.getElementById(`device-${device.ip}`);
+                if (div) {
+                    div.querySelector(".hostname").innerText = `Host: ${device.hostname}`;
+                    div.querySelector(".vendor").innerText = `Vendor: ${device.vendor}`;
+                }
+            }
+        }
+    } catch (e) {
+        console.error("Error updating devices:", e);
+    }
+}
+
+function createDeviceBlock(ip) {
+    const d = devices[ip];
+    const div = document.createElement("div");
+    div.className = "device-block";
+    div.draggable = true;
+    div.id = `device-${ip}`;
+    
+    div.innerHTML = `
+        <div class="device-info">
+            <p class="ip">${d.ip}</p>
+            <p class="mac">MAC: ${d.mac}</p>
+            <p class="hostname">Host: ${d.hostname}</p>
+            <p class="vendor">Vendor: ${d.vendor}</p>
+            <button onclick="toggleMenu('${ip}')">Toggle Menu</button>
+        </div>
+        <div class="menu" id="menu-${ip}">
+            <input type="text" id="url-${ip}" placeholder="Enter URL to block (e.g., https://youtube.com)">
+            <button onclick="blockUrl('${ip}')">Block URL</button>
+        </div>
+    `;
+    
+    div.addEventListener("click", (e) => {
+        if (!e.target.tagName.match(/BUTTON|INPUT/)) {
+            if (selectedDevices.has(ip)) {
+                selectedDevices.delete(ip);
+                div.classList.remove("selected");
+            } else {
+                selectedDevices.add(ip);
+                div.classList.add("selected");
+            }
+        }
+    });
+
+    div.addEventListener("dragstart", e => {
+        const ips = Array.from(selectedDevices.size ? selectedDevices : [ip]);
+        e.dataTransfer.setData("text/plain", JSON.stringify(ips));
+        div.classList.add("dragging");
+    });
+    div.addEventListener("dragend", () => {
+        div.classList.remove("dragging");
+    });
+
+    return div;
+}
+
+function toggleMenu(ip) {
+    const menu = document.getElementById(`menu-${ip}`);
+    menu.classList.toggle("active");
+}
+
+async function blockUrl(ip) {
+    const urlInput = document.getElementById(`url-${ip}`);
+    const url = urlInput.value.trim();
+    if (!url) {
+        alert("Please enter a valid URL");
+        return;
+    }
+    try {
+        const response = await fetch("/block_url", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({ip, url})
+        });
+        const result = await response.json();
+        if (result.status === "ok") {
+            alert(`Blocked ${url} for ${ip}`);
+            urlInput.value = "";
+        } else {
+            alert(`Error: ${result.msg}`);
+        }
+    } catch (e) {
+        console.error("Error blocking URL:", e);
+        alert("Failed to block URL");
+    }
+}
+
+function setupRow(rowId) {
+    const row = document.getElementById(rowId);
+    row.addEventListener("dragover", e => e.preventDefault());
+    row.addEventListener("drop", async e => {
+        e.preventDefault();
+        const ips = JSON.parse(e.dataTransfer.getData("text/plain"));
+        const blockedRow = document.getElementById("blockedRow");
+        const connectedRow = document.getElementById("connectedRow");
+
+        for (const ip of ips) {
+            const div = document.getElementById(`device-${ip}`);
+            if (!div) continue;
+
+            if (rowId === "blockedRow" && !blockedRow.contains(div)) {
+                row.appendChild(div);
+                await fetch("/kill", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({ip})
+                });
+            } else if (rowId === "connectedRow" && !connectedRow.contains(div)) {
+                row.appendChild(div);
+                await fetch("/restore", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({ip})
+                });
+            }
+
+            div.classList.remove("selected");
+            selectedDevices.delete(ip);
+        }
+    });
+}
+
+setupRow("connectedRow");
+setupRow("blockedRow");
+</script>
+</body>
+</html>
